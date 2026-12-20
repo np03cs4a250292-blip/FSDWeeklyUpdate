@@ -2,21 +2,66 @@
 require __DIR__ . '/connect.php';
 require_once 'functions.php';
 
-// Prepared SELECT replaces the hard-coded $featuredCourses array
-$stmt = $pdo->prepare(
-    'SELECT c.course_id, c.title, c.description, c.image, c.alt,
-            c.length_weeks, c.link, c.link_text, l.level_name
-     FROM courses AS c
-     INNER JOIN levels AS l ON c.level_id = l.level_id
-     ORDER BY c.course_id DESC'
-);
+// ---------- Part 2: search, filter and pagination ----------
+$search  = isset($_GET['q']) && is_string($_GET['q']) ? trim($_GET['q']) : '';
+$filter  = isset($_GET['filter']) && is_string($_GET['filter']) ? trim($_GET['filter']) : '';
+$page    = max(1, (int) ($_GET['page'] ?? 1));
+$perPage = 10;
+
+// Levels for the filter dropdown. They are also the only allowed filter values.
+$stmt = $pdo->prepare('SELECT level_name FROM levels ORDER BY level_id');
+$stmt->execute();
+$levelNames = $stmt->fetchAll(PDO::FETCH_COLUMN);
+if (!in_array($filter, $levelNames, true)) {
+    $filter = '';
+}
+
+$where  = [];
+$params = [];
+if ($search !== '') {
+    $where[] = 'c.title LIKE :search';
+    $params['search'] = '%' . addcslashes($search, '%_\\') . '%';
+}
+if ($filter !== '') {
+    $where[] = 'l.level_name = :filter';
+    $params['filter'] = $filter;
+}
+$whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+$fromSql  = ' FROM courses c INNER JOIN levels l ON c.level_id = l.level_id';
+
+$count = $pdo->prepare('SELECT COUNT(*)' . $fromSql . $whereSql);
+$count->execute($params);
+$totalRecords = (int) $count->fetchColumn();
+$totalPages   = max(1, (int) ceil($totalRecords / $perPage));
+$page         = min($page, $totalPages);
+$offset       = ($page - 1) * $perPage;
+
+$fields = 'c.course_id, c.title, c.description, c.image, c.alt,
+           c.length_weeks, c.link, c.link_text, l.level_name';
+
+$sql = 'SELECT ' . $fields
+     . $fromSql . $whereSql
+     . ' ORDER BY c.course_id DESC LIMIT :limit OFFSET :offset';
+
+$stmt = $pdo->prepare($sql);
+foreach ($params as $key => $value) {
+    $stmt->bindValue(':' . $key, $value);
+}
+$stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+$stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
 $stmt->execute();
 $rows = $stmt->fetchAll();
 
-// Week 2 features, now fed by the database rows
-$beginnerCourses = getCoursesByLevel($rows, "Beginner");
-$courseSummaries = getCourseSummaries($rows);
-$totalWeeks      = getTotalWeeks($rows);
+// Week 2 features use ALL courses, not just the current page
+$stmt = $pdo->prepare(
+    'SELECT ' . $fields . $fromSql . ' ORDER BY c.course_id DESC'
+);
+$stmt->execute();
+$allCourses = $stmt->fetchAll();
+
+$beginnerCourses = getCoursesByLevel($allCourses, "Beginner");
+$courseSummaries = getCourseSummaries($allCourses);
+$totalWeeks      = getTotalWeeks($allCourses);
 
 $pageTitle = 'StudyNest For Student';
 $showHero  = true;
@@ -32,6 +77,20 @@ require __DIR__ . '/header.php';
             page lists its weekly topics and resources.
           </p>
           <p><a class="btn" href="add.php">Add Course</a></p>
+
+          <form method="get" action="index.php#courses" class="search-form">
+            <input type="search" name="q" placeholder="Search courses"
+                   aria-label="Search courses" value="<?= e($search) ?>">
+            <select name="filter" aria-label="Filter by level">
+              <option value="">All levels</option>
+              <?php foreach ($levelNames as $name): ?>
+                <option value="<?= e($name) ?>" <?= $filter === $name ? 'selected' : '' ?>><?= e($name) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <button type="submit" class="btn">Search</button>
+            <a href="index.php#courses">Reset</a>
+          </form>
+          <p class="meta"><?= (int) $totalRecords ?> course(s) found</p>
 
           <div class="cards">
             <?php if (!$rows): ?>
@@ -59,6 +118,25 @@ require __DIR__ . '/header.php';
               </article>
             <?php endforeach; ?>
           </div>
+
+          <?php if ($totalPages > 1): ?>
+            <nav class="pagination" aria-label="Pagination">
+              <?php
+              for ($i = 1; $i <= $totalPages; $i++) {
+                  $linkParams = ['page' => $i];
+                  if ($search !== '') {
+                      $linkParams['q'] = $search;
+                  }
+                  if ($filter !== '') {
+                      $linkParams['filter'] = $filter;
+                  }
+                  $url = 'index.php?' . http_build_query($linkParams) . '#courses';
+                  $class = $i === $page ? ' class="current" aria-current="page"' : '';
+                  echo '<a href="' . htmlspecialchars($url) . '"' . $class . '>' . $i . '</a> ';
+              }
+              ?>
+            </nav>
+          <?php endif; ?>
         </section>
 
         <section id="beginner" class="block">

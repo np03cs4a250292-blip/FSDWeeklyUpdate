@@ -8,7 +8,7 @@ if ($id === false || $id < 1) {
     exit;
 }
 
-$stmt = $pdo->prepare('SELECT course_id, title FROM courses WHERE course_id = :id');
+$stmt = $pdo->prepare('SELECT course_id, title, image FROM courses WHERE course_id = :id');
 $stmt->execute(['id' => $id]);
 $record = $stmt->fetch();
 if (!$record) {
@@ -28,6 +28,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $del = $pdo->prepare('DELETE FROM courses WHERE course_id = :id');
             $del->execute(['id' => $id]);
+
+            // Remove the uploaded image file after the DELETE.
+            // Stored paths like images/HTML.png are site images, never deleted.
+            if (!empty($record['image']) && strpos($record['image'], '/') === false) {
+                $path = __DIR__ . '/uploads/' . basename($record['image']);
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+
             header('Location: index.php');
             exit;
         } catch (PDOException $e) {

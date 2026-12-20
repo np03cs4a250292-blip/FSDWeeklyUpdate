@@ -1,6 +1,6 @@
 <?php
 // course-form.php: the form used by add.php and edit.php.
-// Needs: $values, $errors, $levels, $buttonText
+// Needs: $values, $errors, $levels, $buttonText. Optional: $currentImage
 ?>
 <?php if ($errors): ?>
   <ul class="errors">
@@ -10,7 +10,7 @@
   </ul>
 <?php endif; ?>
 
-<form method="post" class="course-form">
+<form method="post" enctype="multipart/form-data" class="course-form">
   <label for="title">Title</label>
   <input type="text" id="title" name="title" maxlength="100"
          value="<?= e($values['title']) ?>">
@@ -40,6 +40,14 @@
   <label for="link_text">Link text (optional)</label>
   <input type="text" id="link_text" name="link_text" maxlength="60"
          placeholder="Open course" value="<?= e($values['link_text']) ?>">
+
+  <label for="file">Image (JPG, PNG or WEBP, maximum 2 MB)</label>
+  <?php if (!empty($currentImage)): ?>
+    <img class="current-image" src="<?= e(imageSrc($currentImage)) ?>" alt="Current course image">
+    <small>Choose a new file to replace it, or leave this empty to keep it.</small>
+  <?php endif; ?>
+  <input type="file" id="file" name="file"
+         accept="image/jpeg,image/png,image/webp">
 
   <button type="submit" class="btn"><?= e($buttonText) ?></button>
   <a href="index.php">Cancel</a>
